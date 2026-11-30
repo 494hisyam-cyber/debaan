@@ -14,7 +14,7 @@ android {
 
     defaultConfig {
         applicationId = "com.debaan"
-        minSdk = 26
+        minSdk = 24
         targetSdk = 34
         versionCode = buildNumber
         versionName = "1.0.$buildNumber"
