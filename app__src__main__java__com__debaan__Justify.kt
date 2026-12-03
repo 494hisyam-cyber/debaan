@@ -12,12 +12,17 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,21 +81,45 @@ private fun withKashida(words: List<String>, count: Int): List<String> {
     }
 }
 
-private class JLine(val words: List<String>, val gapDp: Float)
-private class Laid(val sizeSp: Float, val rows: List<Pair<JLine, JLine>>)
+private class JLine(val words: List<String>)
+private class Laid(val sizeSp: Float, val rows: List<Pair<JLine, JLine>>, val wrap: Boolean)
 
+private fun lineStyle() = TextStyle(
+    textDirection = TextDirection.Rtl,
+    lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
+)
+
+/** Satu syatr: kata-kata diukur apa adanya (tanpa dipotong), lalu jaraknya dibagi rata sampai kedua tepi. */
 @Composable
-private fun JustLine(line: JLine, sizeSp: Float, font: FontFamily, modifier: Modifier) {
-    Row(
-        modifier,
-        horizontalArrangement = Arrangement.spacedBy(line.gapDp.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        line.words.forEach {
-            Text(
-                it, fontSize = sizeSp.sp, lineHeight = (sizeSp * 1.8f).sp, fontFamily = font, color = Ink,
-                softWrap = false, maxLines = 1, style = TextStyle(textDirection = TextDirection.Rtl),
-            )
+private fun JustLine(line: JLine, sizeSp: Float, font: FontFamily, minGapPx: Float, modifier: Modifier) {
+    Layout(
+        content = {
+            line.words.forEach {
+                Text(
+                    it, fontSize = sizeSp.sp, lineHeight = (sizeSp * 1.9f).sp, fontFamily = font, color = Ink,
+                    softWrap = false, maxLines = 1, overflow = TextOverflow.Visible, style = lineStyle(),
+                )
+            }
+        },
+        modifier = modifier,
+    ) { measurables, constraints ->
+        val ps = measurables.map { it.measure(Constraints()) }
+        val w = constraints.maxWidth
+        val h = (ps.maxOfOrNull { it.height } ?: 0)
+        layout(w, h) {
+            val n = ps.size
+            val sum = ps.sumOf { it.width }
+            val gap = if (n > 1) ((w - sum).toFloat() / (n - 1)).coerceAtLeast(minGapPx) else 0f
+            if (n == 1) {
+                ps[0].place((w - ps[0].width) / 2, 0)
+            } else {
+                var x = w.toFloat()
+                ps.forEach { p ->
+                    x -= p.width
+                    p.place(x.toInt(), (h - p.height) / 2)
+                    x -= gap
+                }
+            }
         }
     }
 }
@@ -104,37 +133,61 @@ fun PairGroup(pairs: List<Pair<String, String>>, base: Float, font: FontFamily) 
         val midGap = 12.dp
         val colPx = with(density) { ((maxWidth - midGap) / 2).toPx() }
         val colDp = with(density) { colPx.toDp() }
+        val minGap = 4f * density.density
         val laid = remember(pairs, base, colPx, font) {
-            val style = TextStyle(fontSize = base.sp, fontFamily = font)
-            val minGap = 4f * density.density
-            val tw = measurer.measure(TATWEEL.toString(), style).size.width.toFloat().coerceAtLeast(1f)
+            fun measureW(t: String, sp: Float): Float =
+                measurer.measure(t, TextStyle(fontSize = sp.sp, fontFamily = font)).size.width.toFloat()
+            fun lineW(ws: List<String>, sp: Float): Float =
+                ws.sumOf { measureW(it, sp).toDouble() }.toFloat() + (ws.size - 1).coerceAtLeast(0) * minGap
             val all = pairs.flatMap { listOf(it.first, it.second) }
                 .map { t -> t.trim().split(Regex("\\s+")).filter { it.isNotEmpty() } }
-            val wb = all.map { ws -> ws.map { measurer.measure(it, style).size.width.toFloat() } }
-            var scale = 1f
-            all.forEachIndexed { i, ws ->
-                val sum = wb[i].sum()
-                if (sum > 0f) scale = minOf(scale, (colPx - (ws.size - 1) * minGap) / sum)
-            }
-            scale = scale.coerceAtLeast(11f / base)
-            val lines = all.mapIndexed { i, ws ->
+            if (all.isEmpty()) return@remember Laid(base, emptyList(), false)
+            fun worst(sp: Float) = all.maxOf { lineW(it, sp) }
+            val floor = 11f
+            var sp = base
+            val first = worst(sp)
+            if (first > colPx) sp = maxOf(floor, base * colPx / first * 0.99f)
+            var guard = 0
+            while (worst(sp) > colPx && sp > floor && guard < 30) { sp = maxOf(floor, sp * 0.97f); guard++ }
+            if (worst(sp) > colPx) return@remember Laid(base, emptyList(), true)
+            val lines = all.map { ws ->
                 val n = ws.size
-                val sum = wb[i].sum() * scale
-                if (n == 1) JLine(ws, 0f) else {
-                    val room = colPx - sum - (n - 1) * minGap
-                    val count = (room * 0.9f / (tw * scale)).toInt().coerceIn(0, n * 6)
-                    val gap = ((colPx - sum - count * tw * scale) / (n - 1)).coerceAtLeast(minGap)
-                    JLine(withKashida(ws, count), gap / density.density)
+                if (n == 1) JLine(ws) else {
+                    val natural = lineW(ws, sp)
+                    val room = colPx - natural
+                    val limit = colPx - 0.1f * room - 1f
+                    var lo = 0
+                    var hi = n * 6
+                    while (lo < hi) {
+                        val mid = (lo + hi + 1) / 2
+                        if (lineW(withKashida(ws, mid), sp) <= limit) lo = mid else hi = mid - 1
+                    }
+                    JLine(withKashida(ws, lo))
                 }
             }
-            Laid(base * scale, lines.chunked(2).map { it[0] to it[1] })
+            Laid(sp, lines.chunked(2).map { it[0] to it[1] }, false)
         }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            laid.rows.forEach { (r, l) ->
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        JustLine(r, laid.sizeSp, font, Modifier.width(colDp))
-                        JustLine(l, laid.sizeSp, font, Modifier.width(colDp))
+            if (laid.wrap) {
+                pairs.forEach { (a, b) ->
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            listOf(a, b).forEach { t ->
+                                Text(
+                                    t, Modifier.width(colDp), fontSize = base.sp, lineHeight = (base * 1.9f).sp,
+                                    fontFamily = font, color = Ink, textAlign = TextAlign.Center, style = lineStyle(),
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                laid.rows.forEach { (r, l) ->
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            JustLine(r, laid.sizeSp, font, minGap, Modifier.width(colDp))
+                            JustLine(l, laid.sizeSp, font, minGap, Modifier.width(colDp))
+                        }
                     }
                 }
             }

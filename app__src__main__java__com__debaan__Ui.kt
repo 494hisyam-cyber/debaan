@@ -93,6 +93,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
@@ -620,7 +621,11 @@ private fun ArabLines(text: String, size: Int, font: FontFamily) {
                 Text(
                     lines[i], fontSize = size.sp, lineHeight = (size * 1.9f).sp, fontFamily = font,
                     textAlign = TextAlign.Center, color = Ink,
-                    style = TextStyle(textDirection = TextDirection.Rtl), modifier = Modifier.fillMaxWidth(),
+                    style = TextStyle(
+                        textDirection = TextDirection.Rtl,
+                        lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 i++
             }
