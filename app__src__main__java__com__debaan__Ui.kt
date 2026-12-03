@@ -199,7 +199,8 @@ private fun coverRes(id: String): Int? = when (id) {
     "dhiya" -> R.drawable.cover_dhiya
     "diba" -> R.drawable.cover_diba
     "syaraful" -> R.drawable.cover_syaraful
-    else -> null // Burdah belum punya sampul: pakai sampul polos
+    "burdah" -> R.drawable.cover_burdah
+    else -> null
 }
 
 @Composable
