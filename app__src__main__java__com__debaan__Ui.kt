@@ -569,6 +569,7 @@ private fun ReaderList(m: Maulid, sections: List<Section>, prefs: Prefs) {
                                     lineHeight = (textSp * 1.5f).sp,
                                     fontStyle = FontStyle.Italic,
                                     color = GreenDark,
+                                    textAlign = TextAlign.Justify,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
@@ -578,6 +579,7 @@ private fun ReaderList(m: Maulid, sections: List<Section>, prefs: Prefs) {
                                     fontSize = textSp.sp,
                                     lineHeight = (textSp * 1.5f).sp,
                                     color = Muted,
+                                    textAlign = TextAlign.Justify,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
@@ -620,7 +622,7 @@ private fun ArabLines(text: String, size: Int, font: FontFamily) {
                 if (i > 0) Spacer(Modifier.height(4.dp))
                 Text(
                     lines[i], fontSize = size.sp, lineHeight = (size * 1.9f).sp, fontFamily = font,
-                    textAlign = TextAlign.Center, color = Ink,
+                    textAlign = if (lines[i].length > 60) TextAlign.Justify else TextAlign.Center, color = Ink,
                     style = TextStyle(
                         textDirection = TextDirection.Rtl,
                         lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
