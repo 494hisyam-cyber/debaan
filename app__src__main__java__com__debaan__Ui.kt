@@ -583,9 +583,7 @@ private fun ReaderList(m: Maulid, sections: List<Section>, prefs: Prefs) {
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
-                            if (!v.ar.contains(PAIR)) {
-                                Box(Modifier.padding(top = 2.dp).width(48.dp).height(1.dp).background(Line))
-                            }
+                            Box(Modifier.padding(top = 2.dp).width(56.dp).height(1.dp).background(Muted.copy(alpha = 0.45f)))
                         }
                     }
                 }

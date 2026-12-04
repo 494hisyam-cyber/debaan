@@ -1,6 +1,12 @@
 package com.debaan
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -82,7 +88,8 @@ private fun withKashida(words: List<String>, count: Int): List<String> {
 }
 
 private class JLine(val words: List<String>)
-private class Laid(val sizeSp: Float, val rows: List<Pair<JLine, JLine>>, val wrap: Boolean)
+private class LItem(val r: JLine?, val l: JLine?, val a: String?, val b: String?)
+private class Laid(val sizeSp: Float, val items: List<LItem>)
 
 private fun lineStyle() = TextStyle(
     textDirection = TextDirection.Rtl,
@@ -124,7 +131,8 @@ private fun JustLine(line: JLine, sizeSp: Float, font: FontFamily, minGapPx: Flo
     }
 }
 
-/** Sekelompok bait dua kolom (syatr kanan, syatr kiri) dengan tepi lurus di kedua sisi. */
+/** Sekelompok bait dua kolom (syatr kanan, syatr kiri) dengan tepi lurus di kedua sisi.
+ *  Syatr yang terlalu panjang untuk satu kolom ditampilkan 2 baris (atas-bawah) dengan pemisah di tengah. */
 @Composable
 fun PairGroup(pairs: List<Pair<String, String>>, base: Float, font: FontFamily) {
     val measurer = rememberTextMeasurer()
@@ -137,56 +145,82 @@ fun PairGroup(pairs: List<Pair<String, String>>, base: Float, font: FontFamily) 
         val laid = remember(pairs, base, colPx, font) {
             fun measureW(t: String, sp: Float): Float =
                 measurer.measure(t, TextStyle(fontSize = sp.sp, fontFamily = font)).size.width.toFloat()
+            fun words(t: String) = t.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
             fun lineW(ws: List<String>, sp: Float): Float =
                 ws.sumOf { measureW(it, sp).toDouble() }.toFloat() + (ws.size - 1).coerceAtLeast(0) * minGap
-            val all = pairs.flatMap { listOf(it.first, it.second) }
-                .map { t -> t.trim().split(Regex("\\s+")).filter { it.isNotEmpty() } }
-            if (all.isEmpty()) return@remember Laid(base, emptyList(), false)
-            fun worst(sp: Float) = all.maxOf { lineW(it, sp) }
+            val pw = pairs.map { words(it.first) to words(it.second) }
+            val stacked = BooleanArray(pairs.size) { i ->
+                val need = colPx / maxOf(lineW(pw[i].first, base), lineW(pw[i].second, base), 1f)
+                need < 0.72f
+            }
             val floor = 11f
             var sp = base
-            val first = worst(sp)
-            if (first > colPx) sp = maxOf(floor, base * colPx / first * 0.99f)
-            var guard = 0
-            while (worst(sp) > colPx && sp > floor && guard < 30) { sp = maxOf(floor, sp * 0.97f); guard++ }
-            if (worst(sp) > colPx) return@remember Laid(base, emptyList(), true)
-            val lines = all.map { ws ->
-                val n = ws.size
-                if (n == 1) JLine(ws) else {
-                    val natural = lineW(ws, sp)
-                    val room = colPx - natural
-                    val limit = colPx - 0.1f * room - 1f
-                    var lo = 0
-                    var hi = n * 6
-                    while (lo < hi) {
-                        val mid = (lo + hi + 1) / 2
-                        if (lineW(withKashida(ws, mid), sp) <= limit) lo = mid else hi = mid - 1
-                    }
-                    JLine(withKashida(ws, lo))
-                }
+            fun worst(sp: Float): Float {
+                var m = 0f
+                pw.forEachIndexed { i, p -> if (!stacked[i]) m = maxOf(m, lineW(p.first, sp), lineW(p.second, sp)) }
+                return m
             }
-            Laid(sp, lines.chunked(2).map { it[0] to it[1] }, false)
+            if (stacked.any { !it }) {
+                val first = worst(sp)
+                if (first > colPx) sp = maxOf(floor, base * colPx / first * 0.99f)
+                var guard = 0
+                while (worst(sp) > colPx && sp > floor && guard < 30) { sp = maxOf(floor, sp * 0.97f); guard++ }
+                if (worst(sp) > colPx) for (i in stacked.indices) stacked[i] = true
+            }
+            fun fit(ws: List<String>): JLine {
+                val n = ws.size
+                if (n == 1) return JLine(ws)
+                val room = colPx - lineW(ws, sp)
+                val limit = colPx - 0.1f * room - 1f
+                var lo = 0
+                var hi = n * 6
+                while (lo < hi) {
+                    val mid = (lo + hi + 1) / 2
+                    if (lineW(withKashida(ws, mid), sp) <= limit) lo = mid else hi = mid - 1
+                }
+                return JLine(withKashida(ws, lo))
+            }
+            val items = pairs.mapIndexed { i, p ->
+                if (stacked[i]) LItem(null, null, p.first.trim(), p.second.trim())
+                else LItem(fit(pw[i].first), fit(pw[i].second), null, null)
+            }
+            Laid(sp, items)
         }
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (laid.wrap) {
-                pairs.forEach { (a, b) ->
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            listOf(a, b).forEach { t ->
-                                Text(
-                                    t, Modifier.width(colDp), fontSize = base.sp, lineHeight = (base * 1.9f).sp,
-                                    fontFamily = font, color = Ink, textAlign = TextAlign.Center, style = lineStyle(),
-                                )
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            laid.items.forEachIndexed { idx, it ->
+                if (idx > 0) {
+                    Box(
+                        Modifier.align(Alignment.CenterHorizontally).width(40.dp).height(1.dp)
+                            .background(Muted.copy(alpha = 0.4f)),
+                    )
+                }
+                if (it.a != null && it.b != null) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        listOf(it.a, it.b).forEachIndexed { idx, t ->
+                            if (idx == 1) {
+                                Row(
+                                    Modifier.fillMaxWidth(0.5f).padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(Modifier.weight(1f).height(1.dp).background(Muted.copy(alpha = 0.4f)))
+                                    Box(Modifier.padding(horizontal = 6.dp).size(6.dp).background(Gold, CircleShape))
+                                    Box(Modifier.weight(1f).height(1.dp).background(Muted.copy(alpha = 0.4f)))
+                                }
                             }
+                            Text(
+                                t, Modifier.fillMaxWidth(), fontSize = base.sp, lineHeight = (base * 1.9f).sp,
+                                fontFamily = font, color = Ink, textAlign = TextAlign.Center, style = lineStyle(),
+                            )
                         }
                     }
-                }
-            } else {
-                laid.rows.forEach { (r, l) ->
+                } else if (it.r != null && it.l != null) {
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            JustLine(r, laid.sizeSp, font, minGap, Modifier.width(colDp))
-                            JustLine(l, laid.sizeSp, font, minGap, Modifier.width(colDp))
+                            JustLine(it.r, laid.sizeSp, font, minGap, Modifier.width(colDp))
+                            JustLine(it.l, laid.sizeSp, font, minGap, Modifier.width(colDp))
                         }
                     }
                 }
